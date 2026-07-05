@@ -5,8 +5,11 @@ built on [egglog](https://github.com/egraphs-good/egglog-python) (equality
 saturation / e-graphs) instead of the original VF2 subgraph-matching approach.
 
 Scope, as agreed: **parsing + "is A ⟺ B provable from these rules" only.** No
-multi-step proof chains, no book-order rule citation, no expression reconstruction,
-and no bundled axiom set - you supply the rules.
+multi-step proof chains, no book-order rule citation, and no expression
+reconstruction. The project's real axiom/definition/theorem set (converted from
+axioms.ts / definitions.ts / theorems.ts) is bundled in `axioms.py`,
+`definitions.py`, and `theorems.py` - you're no longer required to supply your
+own, though `Prover` still accepts an arbitrary rule list either way.
 
 ## Quick start
 
@@ -20,9 +23,17 @@ p.add_rules(my_axiom_list)                                    # [(left, right), 
 p.check_equivalent(", a \\Od b, c \\Oc d,", ", c \\Oc d, a \\Od b,")  # -> True
 ```
 
-Run `python -m ul_prover.smoke_test` for a few worked examples, including one
-straight from the original project's own `SubstitutionExample.tsx` (the
-ID-Branch-Distribution axiom).
+Or use the bundled rule set directly:
+
+```python
+from ul_prover.base_rules import new_prover
+
+p = new_prover()  # axioms.py + definitions.py already registered
+p.check_equivalent(",i \\Od m, j \\Oc n,", ",j \\Oc n, i \\Od m,")
+```
+
+Run `python -m ul_prover.theorems` to check every bundled theorem against the
+bundled axioms/definitions and print a verified/not-found/skipped summary.
 
 ## File map
 
@@ -31,7 +42,11 @@ ID-Branch-Distribution axiom).
 | `ir.py` | Parser: expression string → `App` / `Step` / `Branch` (plain dataclasses, no egglog dependency - reusable if you ever want to feed an AI model this IR directly instead of raw text) |
 | `terms.py` | egglog schema (`Operand`, `OpApp`, `Node`) + IR→term conversion + rule-pattern construction |
 | `prover.py` | `Prover`: the public API, one persistent `EGraph` |
-| `smoke_test.py` | Synthetic sanity tests (not the real axiom set) |
+| `rules.py` | Shared `Rule` record (id/name/type/category/description/left/right/section/subsection) + `patterns()`/`unparseable()` helpers |
+| `axioms.py` | The project's real axioms, as `Rule` patterns (from axioms.ts) |
+| `definitions.py` | The project's real definitions, as `Rule` patterns (from definitions.ts) |
+| `base_rules.py` | `axioms.py` + `definitions.py` reduced to what the engine can actually register (`RULESET`), plus what got left out and why (`EXCLUDED`) - see "What's intentionally out of scope" below |
+| `theorems.py` | The project's real theorems (from theorems.ts) + a runner that checks each against `base_rules.RULESET` and reports verified/not-found/skipped counts - replaces `smoke_test.py`'s made-up rules |
 
 ## Design decisions
 
@@ -63,8 +78,7 @@ larger target had to be engineered on purpose. Here, both sides of every rule yo
 add get one shared `rest`-of-expression variable appended automatically, so the
 rule matches wherever its stated pattern occurs, not only when it's the whole
 expression - this is just what term-rewriting inherently does, so the
-`M·A·N ⟺ M·B·N` case needed no special code (checked directly - see
-`test_rule_fires_in_context` in the smoke tests). Likewise, matching *before* the
+`M·A·N ⟺ M·B·N` case needed no special code. Likewise, matching *before* the
 pattern needs nothing special either - the pattern is found as a subterm at any
 depth automatically.
 
@@ -98,6 +112,29 @@ maps); `ground_term()` turns every operand name into a plain constant.
   reintroduced here either.
 - Multi-step proof chains, book-order rule citation, and expression
   reconstruction/extraction, per the agreed scope for this round.
+- **~21% of the bundled axioms/definitions/theorems, found while converting the
+  real rule set.** Two distinct gaps, both tracked by `rules.Rule.parses()` /
+  `base_rules.EXCLUDED` rather than silently dropped:
+  - *Doesn't parse under `ir.py`'s current grammar* (7/148 axioms+definitions,
+    497/2272 theorems): flag-object operators chained directly onto another
+    application without a separating comma (`\In \Ps i`, `\Ip \Pn j`, ...),
+    `&`-prefixed function names (`&Fam(i)`), braced multi-digit subscripts
+    (`r_{10}`), bare proposition tokens (`Pdx`, `!Pdx`), and a couple of rules
+    stated as inference-rule premises/conclusions rather than an equivalence
+    (Tree Order Induction). None of these were anticipated when `ir.py`'s
+    grammar was written; extending it is future work.
+  - *Parses, but isn't a valid egglog rewrite in either direction* (22/148
+    axioms+definitions): a variable appears on only one side, e.g. "Error
+    absorbs Next" (`i \On, \Or` → `\Or`, fine forward, but the reverse would
+    conjure `i` from nothing) or the "axioms of creativity" (`,` →
+    `i \Od m, m \Os,`, introducing fresh nodes with no left-hand pattern to
+    bind them). `Prover.add_rule(..., bidirectional=False)` (added while
+    converting this set) fixes the first kind; the second is genuinely
+    existential/generative and would need more than ordinary term rewriting
+    to model - out of scope here.
+
+  `base_rules.RULESET` is the 119/148 axioms+definitions that clear both
+  bars; `base_rules.EXCLUDED` is the rest, each with its specific reason.
 
 ## On the performance problem this was meant to solve
 

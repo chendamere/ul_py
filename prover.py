@@ -21,14 +21,9 @@ from __future__ import annotations
 
 from typing import Iterable, Tuple
 
-from egglog import EGraph, EggSmolError, eq
+from egglog import EGraph, EggSmolError, birewrite, eq, rewrite
 
 from .terms import ground_term, rule_terms
-
-try:
-    from egglog import birewrite
-except ImportError:  # pragma: no cover - defensive, egglog always has this
-    raise
 
 
 class Prover:
@@ -37,11 +32,21 @@ class Prover:
         self._rule_count = 0
         self._check_count = 0
 
-    def add_rule(self, left: str, right: str) -> None:
-        """Register one axiom/theorem, usable in either direction (matches the
-        source system, where every stated equivalence can be applied L->R or R->L)."""
+    def add_rule(self, left: str, right: str, bidirectional: bool = True) -> None:
+        """Register one axiom/theorem. Bidirectional (the default) matches the source
+        system, where a stated equivalence can be applied L->R or R->L. Some axioms
+        aren't true equivalences, though - e.g. "Error absorbs X" (a variable appears
+        on the left only) or "create a fresh node" (a variable appears on the right
+        only) - egglog rejects those as a birewrite ("unbound symbol") since the
+        reverse direction would need to conjure a value for the missing variable.
+        Pass bidirectional=False for these to register the one direction that is a
+        valid rewrite; if neither direction type-checks (both sides have variables
+        the other lacks), the rule can't be expressed as a rewrite at all."""
         lhs, rhs = rule_terms(left, right)
-        self._egraph.register(birewrite(lhs).to(rhs))
+        if bidirectional:
+            self._egraph.register(birewrite(lhs).to(rhs))
+        else:
+            self._egraph.register(rewrite(lhs).to(rhs))
         self._rule_count += 1
 
     def add_rules(self, rules: Iterable[Tuple[str, str]]) -> None:
