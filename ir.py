@@ -104,7 +104,10 @@ def _split_top_level_commas(expr: str) -> List[str]:
 
 
 def _parse_braced(s: str, pos: int) -> Tuple[str, int]:
-    """s[pos] must be '{'. Returns (content, index-just-after-matching-'}')."""
+    """The next non-whitespace char at/after pos must be '{'. Returns
+    (content, index-just-after-matching-'}')."""
+    while pos < len(s) and s[pos].isspace():
+        pos += 1
     if pos >= len(s) or s[pos] != "{":
         raise ParseError(f"Expected '{{' at position {pos} in {s!r}")
     depth = 0
